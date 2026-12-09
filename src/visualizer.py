@@ -1,4 +1,3 @@
-
 import os
 import matplotlib
 matplotlib.use("Agg")
@@ -201,17 +200,23 @@ class Visualizer:
         fname="model_comparison.png"
     ):
         """Compare model performance."""
-        data = results_df.set_index("model")[list(metrics)]
+        df = results_df.set_index("model")
+        # run_all() names the test accuracy "test_accuracy", so fall back to that
+        columns = [m if m in df.columns else "test_" + m for m in metrics]
+        data = df[columns]
+        data.columns = list(metrics)
 
-        fig, ax = plt.subplots(figsize=(10, 6))
+        fig, ax = plt.subplots(figsize=(max(10, len(df) * 1.2), 6))
 
         data.plot(kind="bar", ax=ax)
 
         ax.set_title(f"Model Comparison - {self.dataset_name}")
         ax.set_xlabel("Models")
         ax.set_ylabel("Score")
-        ax.set_ylim(0, 1)
-        ax.legend(title="Metrics")
+        ax.set_ylim(max(0, data.min().min() - 0.05), 1.0)  # zoom in: scores are close together
+        ax.grid(axis="x", visible=False)
+        ax.legend(title="Metrics", loc="upper left", bbox_to_anchor=(1.01, 1))
+        plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
 
         return self._save(fig, fname)
 
@@ -220,19 +225,22 @@ class Visualizer:
         fname="train_vs_test.png"
     ):
         """Compare training and testing scores."""
-        columns = [f"train_{metric}", f"test_{metric}"]
+        df = results_df.set_index("model")
+        # run_all() names the test F1 plain "f1" but test accuracy "test_accuracy"
+        test_col = f"test_{metric}" if f"test_{metric}" in df.columns else metric
+        data = df[[f"train_{metric}", test_col]]
 
-        data = results_df.set_index("model")[columns]
-
-        fig, ax = plt.subplots(figsize=(10, 6))
+        fig, ax = plt.subplots(figsize=(max(10, len(df) * 1.2), 6))
 
         data.plot(kind="bar", ax=ax)
 
         ax.set_title(f"Train vs Test {metric.upper()}")
         ax.set_xlabel("Models")
         ax.set_ylabel("Score")
-        ax.set_ylim(0, 1)
-        ax.legend(["Train", "Test"])
+        ax.set_ylim(max(0, data.min().min() - 0.05), 1.0)
+        ax.grid(axis="x", visible=False)
+        ax.legend(["Train", "Test"], loc="upper left", bbox_to_anchor=(1.01, 1))
+        plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
 
         return self._save(fig, fname)
 
@@ -291,6 +299,8 @@ class Visualizer:
         ax.set_title(f"False Positives vs False Negatives - {self.dataset_name}")
         ax.set_xlabel("Models")
         ax.set_ylabel("Number of Errors")
-        ax.legend(["False Positives", "False Negatives"])
+        ax.grid(axis="x", visible=False)
+        ax.legend(["False Positives", "False Negatives"], loc="upper left", bbox_to_anchor=(1.01, 1))
+        plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
 
         return self._save(fig, fname)
