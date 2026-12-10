@@ -1,0 +1,21 @@
+# environment
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# raw data and heavy files
+data/*/*.csv
+data/*/*.zip
+*.parquet
+
+# tests
+tests/
+
+# pytest cache
+.pytest_cache/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
