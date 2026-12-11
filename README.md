@@ -4,7 +4,7 @@ A Python machine learning project that trains and compares nine scikit-learn cla
 
 The classes know nothing about any particular dataset. Each dataset has its own small pipeline file that plugs into them, so the same code produces comparable results for all three. Every model is trained on the exact same train/test split, and preprocessing is fitted on the training data only, so no test information leaks in.
 
-> **Project status:** the three shared classes and the phishing pipeline are implemented. See [Roadmap](#roadmap) for what is left.
+> **Project status:** the three shared classes, the phishing pipeline (with report and demo notebook) and the Android pipeline code are implemented. The network pipeline is still empty. See [Roadmap](#roadmap) for what is left.
 
 ---
 
@@ -97,7 +97,7 @@ All figures are produced by the `Visualizer` class and saved to `outputs/phishin
 Each dataset stresses the models in a different way:
 
 - **Network:** strong class imbalance, missing and infinite values in flow-rate columns, and skewed features.
-- **Phishing:** balanced classes, 87 engineered features, no missing values and no duplicates. Six constant columns are dropped. This makes it the cleanest place to study error types.
+- **Phishing:** balanced classes, 87 engineered features and no missing values. Dropping the `url` column reveals 174 duplicate rows, which are removed, along with six constant columns. This makes it the cleanest place to study error types.
 - **Android:** 215 binary indicator features, which is ideal for seeing an unconstrained tree overfit and a forest reduce variance.
 
 ---
@@ -119,7 +119,7 @@ Each dataset stresses the models in a different way:
 
 ### Phishing detection
 
-Test set of 2,286 URLs (20% stratified split, `random_state=42`). Phishing is the positive class.
+After removing duplicates there are 11,256 URLs. The test set has 2,252 URLs (1,143 legitimate and 1,109 phishing), from a 20% stratified split with `random_state=42`. Phishing is the positive class. The full write-up is in [`reports/phishing_report.md`](reports/phishing_report.md).
 
 | Model | Accuracy | Precision | Recall | F1 | FP | FN |
 |---|---|---|---|---|---|---|
@@ -131,19 +131,20 @@ Test set of 2,286 URLs (20% stratified split, `random_state=42`). Phishing is th
 | Decision Tree (full depth) | 0.933 | 0.932 | 0.931 | 0.932 | 75 | 76 |
 | KNN k=11 | 0.933 | 0.950 | 0.911 | 0.930 | 53 | 99 |
 | Decision Tree (max_depth=5) | 0.918 | 0.925 | 0.907 | 0.916 | 82 | 103 |
-| Logistic Regression (unscaled) | 0.804 | 0.800 | 0.803 | 0.801 | 223 | 219 |
+| Logistic Regression (unscaled) | 0.802 | 0.797 | 0.801 | 0.799 | 226 | 221 |
 
 What the numbers show:
 
-- **Scaling matters for linear models.** Logistic regression scores 0.940 scaled and 0.804 unscaled, because features range from 0/1 flags to URL lengths in the hundreds.
+- **Scaling matters for linear and distance models.** Logistic regression scores 0.940 scaled and 0.802 unscaled, and the unscaled model does not converge even at `max_iter=1000`. KNN without scaling loses about 10 points of F1 (0.932 to 0.832 for k=3). Features range from 0/1 flags to URL lengths in the hundreds.
 - **Full-depth trees overfit.** Both the full-depth tree and the forest reach 100% training accuracy. Test accuracy of the tree peaks near depth 12 and then drops slightly.
 - **The forest beats a single tree** by about 2.7 points of accuracy, which is the variance reduction bagging is meant to give.
 - **KNN is cautious.** Both KNN models have the highest precision (0.950) but the lowest recall of the main models, so they let more phishing links through.
+- **Noise stress test.** With Gaussian noise of 0.5 standard deviations added to the features, F1 falls from 0.959 to 0.927 for Random Forest and from 0.932 to 0.867 for the single deep tree. The forest degrades much less because averaging many trees cancels out noise.
 - **Random Forest wins on both error types.** It has the fewest false negatives (46), which matters most for a bank-grade filter, and the fewest false positives (44), which matters most for a browser extension. KNN is the weakest choice for a strict filter, with 94 to 99 phishing links let through.
 
 ### Network intrusion and Android malware
 
-Not run yet.
+The network pipeline is not written yet. The Android pipeline is implemented (`pipelines/android_pipeline.py`), but its results are not in the repository: no Android figures or tables have been generated, and the dataset file is not included.
 
 ---
 
@@ -171,6 +172,7 @@ Every dataset follows the same sequence. Only the configuration differs.
 | `ModelBenchmark` | `src/model_benchmark.py` | Register models, train them on the shared split, compute metrics, confusion matrices, depth sweep, importances and the FP/FN table |
 | `Visualizer` | `src/visualizer.py` | Draw and save every EDA and diagnostic figure with a consistent style |
 | `PhishingPipeline` | `pipelines/phishing_pipeline.py` | Dataset-specific steps: configuration, `-1` placeholder and correlated-pair checks, EDA choices, trade-off analysis |
+| `AndroidPipeline` | `pipelines/android_pipeline.py` | Dataset-specific steps for Drebin: `?` placeholder counts, permission and API prevalence by class, overfitting analysis |
 
 **Division of labour:** the pipeline decides what to do, `DataSetManager` prepares the data, `ModelBenchmark` produces numbers, and `Visualizer` turns them into pictures. The shared classes never import from `pipelines/`.
 
@@ -274,10 +276,14 @@ data/android/<Drebin CSV file>.csv
 From the repository root:
 
 ```bash
+# Phishing detection
 python -m pipelines.phishing_pipeline
+
+# Android malware (needs data/android/drebin-215-dataset-5560malware-9476-benign.csv)
+python -m pipelines.android_pipeline
 ```
 
-A phishing run takes roughly 25 seconds. It prints the dataset summary and the results table, then writes the figures and tables to `outputs/phishing/`. Running all datasets together through `main.py` is planned (see [Roadmap](#roadmap)).
+A phishing run takes roughly 25 seconds. The demo notebooks are in `notebooks/` (`02_phishing_demo.ipynb`, `03_android_demo.ipynb`); they are saved without outputs, so run them from a clean kernel. It prints the dataset summary and the results table, then writes the figures and tables to `outputs/phishing/`. Running all datasets together through `main.py` is planned (see [Roadmap](#roadmap)).
 
 ---
 
@@ -353,8 +359,10 @@ The `tests/` folder is currently listed in `.gitignore`, so the test files are n
 | Averaging | Weighted precision, recall and F1, so the same code works for multi-class tasks |
 | Positive class | The threat class (phishing, malicious) is encoded as 1 |
 | Identifier columns | The raw `url` text is dropped because the engineered features already describe it |
+| Duplicates | Removed before the split, so identical rows cannot appear in both train and test |
+| `-1` placeholders | Kept as plain numbers (not turned into NaN) so trees can use "unknown" as a signal. This is a deliberate choice, see limitations |
 | Constant columns | Dropped during cleaning, since they carry no information |
-| Logistic regression | `max_iter=1000`, raised from the default to avoid convergence warnings |
+| Logistic regression | `max_iter=1000`, raised from the default. The scaled model converges, the unscaled one still warns |
 | Random Forest | 200 trees |
 | Paths | Relative to the repository root, no absolute paths |
 | Output layout | Each dataset writes to its own `outputs/<dataset>/` folder |
@@ -364,14 +372,17 @@ The `tests/` folder is currently listed in `.gitignore`, so the test files are n
 
 ## Known limitations
 
-- **Only the phishing dataset has been run.** The network and Android pipelines are still empty.
-- **`-1` placeholders are not treated as missing.** Some phishing features use `-1` to mean "unknown". The pipeline counts them but the median imputer still treats them as real values.
+- **Only the phishing dataset has results in the repo.** The network pipeline is empty, and the Android pipeline has not been run, so it has no figures, tables or report yet.
+- **`-1` placeholders are kept as numbers.** `domain_age` is `-1` in about 15.7% of phishing rows. Trees can use this as an "unknown" signal, but logistic regression and KNN just see a small number.
 - **One split, no cross-validation.** The results come from a single 80/20 split, so differences of a few tenths of a point between models are not significant.
 - **Default decision threshold only.** Predictions use the standard 0.5 cutoff, so the trade-off between false positives and false negatives comes from choosing a model, not from adjusting the threshold.
 - **Hyperparameters are not tuned.** The models use mostly default settings, apart from `max_iter`, the forest size and the two k values.
-- **Logistic regression may warn about convergence.** The unscaled model in particular can hit the iteration limit.
+- **Unscaled logistic regression does not converge** within 1,000 iterations. It is kept on purpose to show the effect of scaling.
+- **Reputation features need outside lookups.** `google_index`, `page_rank` and `domain_age` rank among the top features, but a brand-new legitimate site may not have them. The data is also a fixed snapshot, so a model trained on it will age.
 - **The wide confusion-matrix figure.** All models are drawn in one row, so with nine models the image is very wide.
 - **Tests are not tracked.** The `tests/` folder is ignored by git.
+- **The raw phishing CSV is still tracked** in git (`data/phishing/dataset_phishing.csv`), even though `data/*/*.csv` is in `.gitignore`. It needs `git rm --cached`.
+- **Notebooks have no saved outputs**, so they show no results when viewed on GitHub.
 - **Static features only.** The phishing features were extracted from a fixed snapshot of pages, so a real filter would face newer and adversarial URLs that the dataset does not contain.
 
 ---
@@ -382,12 +393,14 @@ The `tests/` folder is currently listed in `.gitignore`, so the test files are n
 - [x] `ModelBenchmark`: nine models, metrics, confusion matrices, depth sweep, importances
 - [x] `Visualizer`: EDA and diagnostic figures
 - [x] Phishing pipeline with figures and tables
+- [x] Phishing report and demo notebook
+- [x] Android pipeline code (215 binary features)
+- [ ] Run the Android pipeline and generate its figures, tables and report
 - [ ] Network intrusion pipeline (sampled subset, class imbalance)
-- [ ] Android malware pipeline (215 binary features)
 - [ ] `main.py` to run one or all pipelines and build a combined summary
-- [ ] Treat `-1` placeholders as missing values in the phishing data
 - [ ] Grid layout for the confusion-matrix figure
-- [ ] Demo notebooks and the written reports
+- [ ] Network demo notebook, network and Android reports, and the final report
+- [ ] Save notebook outputs so results show on GitHub
 - [ ] Pin exact versions in `requirements.txt`
 - [ ] Optional: cross-validation for more reliable comparisons
 
