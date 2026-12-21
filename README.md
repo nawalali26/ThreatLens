@@ -4,7 +4,7 @@ A Python machine learning project that trains and compares nine scikit-learn cla
 
 The classes know nothing about any particular dataset. Each dataset has its own small pipeline file that plugs into them, so the same code produces comparable results for all three. Every model is trained on the exact same train/test split, and preprocessing is fitted on the training data only, so no test information leaks in.
 
-> **Project status:** the three shared classes, the phishing pipeline (with report and demo notebook) and the Android pipeline code are implemented. The network pipeline is still empty. See [Roadmap](#roadmap) for what is left.
+> **Project status:** the three shared classes and the phishing and Android pipelines (with results, reports and demo notebooks) are complete. The network pipeline is still empty. See [Roadmap](#roadmap) for what is left.
 
 ---
 
@@ -142,9 +142,36 @@ What the numbers show:
 - **Noise stress test.** With Gaussian noise of 0.5 standard deviations added to the features, F1 falls from 0.959 to 0.927 for Random Forest and from 0.932 to 0.867 for the single deep tree. The forest degrades much less because averaging many trees cancels out noise.
 - **Random Forest wins on both error types.** It has the fewest false negatives (46), which matters most for a bank-grade filter, and the fewest false positives (44), which matters most for a browser extension. KNN is the weakest choice for a strict filter, with 94 to 99 phishing links let through.
 
-### Network intrusion and Android malware
+### Android malware detection
 
-The network pipeline is not written yet. The Android pipeline is implemented (`pipelines/android_pipeline.py`), but its results are not in the repository: no Android figures or tables have been generated, and the dataset file is not included.
+After removing duplicates there are 7,261 apps. The test set has 1,453 apps (1,109 benign and 344 malware), from the same kind of stratified 20% split. Malware is the positive class. The full write-up is in [`reports/android_report.md`](reports/android_report.md).
+
+| Model | Accuracy | Precision | Recall | F1 | FP | FN |
+|---|---|---|---|---|---|---|
+| Random Forest | 0.975 | 0.981 | 0.910 | 0.944 | 6 | 31 |
+| SVC (RBF) | 0.975 | 0.984 | 0.907 | 0.944 | 5 | 32 |
+| Logistic Regression (scaled) | 0.970 | 0.952 | 0.919 | 0.935 | 16 | 28 |
+| Gradient Boosting | 0.968 | 0.972 | 0.892 | 0.930 | 9 | 37 |
+| Logistic Regression (unscaled) | 0.966 | 0.951 | 0.904 | 0.927 | 16 | 33 |
+| KNN k=3 | 0.966 | 0.951 | 0.904 | 0.927 | 16 | 33 |
+| KNN k=11 | 0.960 | 0.958 | 0.869 | 0.912 | 13 | 45 |
+| Decision Tree (full depth) | 0.942 | 0.869 | 0.890 | 0.879 | 46 | 38 |
+| Decision Tree (max_depth=5) | 0.908 | 0.763 | 0.890 | 0.821 | 95 | 38 |
+
+What the numbers show:
+
+- **Random Forest and SVC are practically tied** for the highest accuracy (97.45%) and F1 (0.944).
+- **Scaled logistic regression misses the least malware** (28 apps), which makes it a good fit for a pre-screen with human review.
+- **The full-depth tree overfits.** Its F1 falls from 1.000 in training to 0.879 in testing, while the forest reaches 0.944.
+- **Scaling matters little here** (F1 0.935 against 0.927), because the features are already 0/1.
+
+![Android model comparison](outputs/android/figures/model_comparison.png)
+
+![Android false positives vs false negatives](outputs/android/figures/fp_vs_fn.png)
+
+### Network intrusion
+
+The network pipeline is not written yet.
 
 ---
 
@@ -283,7 +310,7 @@ python -m pipelines.phishing_pipeline
 python -m pipelines.android_pipeline
 ```
 
-A phishing run takes roughly 25 seconds. The demo notebooks are in `notebooks/` (`02_phishing_demo.ipynb`, `03_android_demo.ipynb`); they are saved without outputs, so run them from a clean kernel. It prints the dataset summary and the results table, then writes the figures and tables to `outputs/phishing/`. Running all datasets together through `main.py` is planned (see [Roadmap](#roadmap)).
+A phishing run takes roughly 25 seconds. The demo notebooks are in `notebooks/` (`02_phishing_demo.ipynb`, `03_android_demo.ipynb`); the Android notebook is saved with its outputs, and both can be rerun from a clean kernel. It prints the dataset summary and the results table, then writes the figures and tables to `outputs/phishing/`. Running all datasets together through `main.py` is planned (see [Roadmap](#roadmap)).
 
 ---
 
@@ -356,7 +383,7 @@ The `tests/` folder is currently listed in `.gitignore`, so the test files are n
 | Leakage | Imputer and scaler are fitted on the training split only |
 | Missing values | Median imputation |
 | Scaling | Standard scaling for logistic regression, KNN and SVC. Trees and forests use unscaled data |
-| Averaging | Weighted precision, recall and F1, so the same code works for multi-class tasks |
+| Averaging | Binary precision, recall and F1 for the positive (threat) class on two-class tasks; weighted for multi-class |
 | Positive class | The threat class (phishing, malicious) is encoded as 1 |
 | Identifier columns | The raw `url` text is dropped because the engineered features already describe it |
 | Duplicates | Removed before the split, so identical rows cannot appear in both train and test |
@@ -372,7 +399,7 @@ The `tests/` folder is currently listed in `.gitignore`, so the test files are n
 
 ## Known limitations
 
-- **Only the phishing dataset has results in the repo.** The network pipeline is empty, and the Android pipeline has not been run, so it has no figures, tables or report yet.
+- **The network dataset has no results yet.** Its pipeline is empty.
 - **`-1` placeholders are kept as numbers.** `domain_age` is `-1` in about 15.7% of phishing rows. Trees can use this as an "unknown" signal, but logistic regression and KNN just see a small number.
 - **One split, no cross-validation.** The results come from a single 80/20 split, so differences of a few tenths of a point between models are not significant.
 - **Default decision threshold only.** Predictions use the standard 0.5 cutoff, so the trade-off between false positives and false negatives comes from choosing a model, not from adjusting the threshold.
@@ -382,7 +409,7 @@ The `tests/` folder is currently listed in `.gitignore`, so the test files are n
 - **The wide confusion-matrix figure.** All models are drawn in one row, so with nine models the image is very wide.
 - **Tests are not tracked.** The `tests/` folder is ignored by git.
 - **The raw phishing CSV is still tracked** in git (`data/phishing/dataset_phishing.csv`), even though `data/*/*.csv` is in `.gitignore`. It needs `git rm --cached`.
-- **Notebooks have no saved outputs**, so they show no results when viewed on GitHub.
+- **The phishing notebook has no saved outputs**, so it shows no results when viewed on GitHub.
 - **Static features only.** The phishing features were extracted from a fixed snapshot of pages, so a real filter would face newer and adversarial URLs that the dataset does not contain.
 
 ---
@@ -395,11 +422,11 @@ The `tests/` folder is currently listed in `.gitignore`, so the test files are n
 - [x] Phishing pipeline with figures and tables
 - [x] Phishing report and demo notebook
 - [x] Android pipeline code (215 binary features)
-- [ ] Run the Android pipeline and generate its figures, tables and report
+- [x] Android pipeline run, with figures, tables, report and demo notebook
 - [ ] Network intrusion pipeline (sampled subset, class imbalance)
 - [ ] `main.py` to run one or all pipelines and build a combined summary
 - [ ] Grid layout for the confusion-matrix figure
-- [ ] Network demo notebook, network and Android reports, and the final report
+- [ ] Network demo notebook, network report and the final report
 - [ ] Save notebook outputs so results show on GitHub
 - [ ] Pin exact versions in `requirements.txt`
 - [ ] Optional: cross-validation for more reliable comparisons
