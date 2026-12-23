@@ -1,8 +1,10 @@
 import numpy as np
 import pandas as pd
+from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 
 class DataSetManager:
@@ -177,6 +179,9 @@ class DataSetManager:
         if self.task == "binary":
             if self.positive_label is not None:
                 pos = str(self.positive_label).strip()
+                if not (labels == pos).any():
+                    raise ValueError(
+                        f"positive_label {pos!r} not found in target column")
                 y = (labels == pos).astype(int).to_numpy()
                 neg_labels = sorted(set(labels[labels != pos]))
                 neg_name = neg_labels[0] if len(neg_labels) == 1 else "Benign"
@@ -190,6 +195,10 @@ class DataSetManager:
                 return y, ["Benign", "Malicious"]
 
             unique = sorted(labels.unique())
+            if len(unique) > 2:
+                raise ValueError(
+                    f"Binary task has {len(unique)} labels {unique}. Set "
+                    "positive_label or use task='multiclass'.")
             pos = unique[-1]
             y = (labels == pos).astype(int).to_numpy()
             return y, [unique[0], pos]
@@ -232,52 +241,55 @@ class DataSetManager:
 
     # preprocess
     def build_preprocessor(self, scale):
-        """Create the imputer and optional scaler.
-        argumnets : scale: Whether to standardize features after imputation.
-            returns Tuple (SimpleImputer, StandardScaler or None).
+        """Create the unfitted ColumnTransformer for the training columns.
+
+        Args:
+            scale: whether to standardize numeric features.
+
+        Returns:
+            sklearn ColumnTransformer.
         """
-        imputer = SimpleImputer(strategy="median")
-        scaler = StandardScaler() if scale else None
-        return imputer, scaler
+        if self.X_train is None:
+            raise RuntimeError("Call split() before build_preprocessor().")
+
+        num_cols = self.X_train.select_dtypes(include="number").columns.tolist()
+        cat_cols = [c for c in self.X_train.columns if c not in num_cols]
+
+        num_steps = [("imputer", SimpleImputer(strategy="median"))]
+        if scale:
+            num_steps.append(("scaler", StandardScaler()))
+
+        cat_steps = [
+            ("imputer", SimpleImputer(strategy="most_frequent")),
+            ("onehot", OneHotEncoder(handle_unknown="ignore",
+                                     sparse_output=False)),
+        ]
+
+        return ColumnTransformer(
+            [("num", Pipeline(num_steps), num_cols),
+             ("cat", Pipeline(cat_steps), cat_cols)],
+            verbose_feature_names_out=False,
+        )
 
     def get_processed(self, scale):
-        """Fit preprocessing on X_train only, transform train & test, and cache.
-        Arguments : scale (True to standardize features (for LR/KNN/SVC), False for trees)
-        return: Tuple (X_train_p, X_test_p, y_train, y_test).
-        """
+        """Fit preprocessing on X_train only, transform train and test, cache.
 
+        Args:
+            scale: True for LR/KNN/SVC, False for trees.
+
+        Returns:
+            Tuple (X_train_p, X_test_p, y_train, y_test).
+        """
         if self.X_train is None or self.X_test is None:
             raise RuntimeError("Call split() before get_processed().")
 
         if scale in self._cache:
             return self._cache[scale]
 
-        X_train = self.X_train.copy()
-        X_test = self.X_test.copy()
-
-        # 1.Handle any remaining text columns using TRAIN mode + pd.get_dummies
-        cat_cols = X_train.select_dtypes(exclude="number").columns.tolist()
-        if cat_cols:
-            for col in cat_cols:
-                modes = X_train[col].mode()
-                fill_val = modes.iloc[0] if len(modes) > 0 else "missing"
-                X_train[col] = X_train[col].fillna(fill_val)
-                X_test[col] = X_test[col].fillna(fill_val)
-
-            X_train = pd.get_dummies(X_train, columns=cat_cols, dtype=int)
-            X_test = pd.get_dummies(X_test, columns=cat_cols, dtype=int)
-            X_test = X_test.reindex(columns=X_train.columns, fill_value=0)
-
-        self._feature_names = list(X_train.columns)
-
-        # 2.Impute missing numbers with TRAIN medians, then optionally scale with TRAIN stats
-        imputer, scaler = self.build_preprocessor(scale)
-        X_train_p = imputer.fit_transform(X_train)
-        X_test_p = imputer.transform(X_test)
-
-        if scaler is not None:
-            X_train_p = scaler.fit_transform(X_train_p)
-            X_test_p = scaler.transform(X_test_p)
+        preprocessor = self.build_preprocessor(scale)
+        X_train_p = preprocessor.fit_transform(self.X_train)
+        X_test_p = preprocessor.transform(self.X_test)
+        self._feature_names = list(preprocessor.get_feature_names_out())
 
         result = (X_train_p, X_test_p, self.y_train, self.y_test)
         self._cache[scale] = result

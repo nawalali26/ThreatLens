@@ -1,0 +1,5 @@
+metric,value
+Rows before cleaning,100000
+Rows after cleaning,80463
+Duplicates before cleaning,50
+Infinite values before cleaning,537
