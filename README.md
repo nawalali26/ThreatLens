@@ -4,7 +4,7 @@ A Python machine learning project that trains and compares nine scikit-learn cla
 
 The classes know nothing about any particular dataset. Each dataset has its own small pipeline file that plugs into them, so the same code produces comparable results for all three. Every model is trained on the exact same train/test split, and preprocessing is fitted on the training data only, so no test information leaks in.
 
-> **Project status:** the three shared classes and the phishing and Android pipelines (with results, reports and demo notebooks) are complete. The network pipeline is still empty. See [Roadmap](#roadmap) for what is left.
+> **Project status:** all three pipelines, their reports and the final report (`reports/final_report.md`) are complete.
 
 ---
 
@@ -25,6 +25,7 @@ The classes know nothing about any particular dataset. Each dataset has its own 
 - [Design decisions](#design-decisions)
 - [Known limitations](#known-limitations)
 - [Roadmap](#roadmap)
+- [Team and contributions](#team-and-contributions)
 
 ---
 
@@ -171,7 +172,20 @@ What the numbers show:
 
 ### Network intrusion
 
-The network pipeline is not written yet.
+Benign vs. Bot traffic from the 03-02-2018 file (16,093 test rows). SVC is skipped because of runtime.
+
+| Model | Test acc | Precision | Recall | F1 | FP | FN |
+|---|---|---|---|---|---|---|
+| Gradient Boosting | 0.9998 | 0.999 | 0.999 | 0.999 | 2 | 2 |
+| Decision Tree (full depth) | 0.999 | 0.999 | 0.997 | 0.998 | 2 | 9 |
+| KNN k=3 | 0.999 | 0.998 | 0.998 | 0.998 | 6 | 6 |
+| KNN k=11 | 0.999 | 0.997 | 0.999 | 0.998 | 10 | 4 |
+| Decision Tree (max_depth=5) | 0.999 | 0.997 | 0.997 | 0.997 | 8 | 9 |
+| Random Forest | 0.999 | 0.997 | 0.997 | 0.997 | 8 | 9 |
+| Logistic Regression (scaled) | 0.990 | 0.998 | 0.944 | 0.970 | 5 | 161 |
+| Logistic Regression (unscaled) | 0.983 | 0.965 | 0.940 | 0.952 | 98 | 173 |
+
+Scores this high come from one capture day and one attack type, so they may not generalise. See `reports/network_report.md`.
 
 ---
 
@@ -294,23 +308,21 @@ Raw datasets are not committed. Download each file from the Kaggle links above a
 
 ```
 data/phishing/dataset_phishing.csv
-data/network/<chosen CSE-CIC-IDS2018 day file(s)>.csv
-data/android/<Drebin CSV file>.csv
+data/network/03-02-2018.csv
+data/android/drebin-215-dataset-5560malware-9476-benign.csv
 ```
 
-### Run a pipeline
+### Run the pipelines
 
 From the repository root:
 
 ```bash
-# Phishing detection
-python -m pipelines.phishing_pipeline
-
-# Android malware (needs data/android/drebin-215-dataset-5560malware-9476-benign.csv)
-python -m pipelines.android_pipeline
+python main.py --dataset all        # or: network, phishing, android
 ```
 
-A phishing run takes roughly 25 seconds. The demo notebooks are in `notebooks/` (`02_phishing_demo.ipynb`, `03_android_demo.ipynb`); the Android notebook is saved with its outputs, and both can be rerun from a clean kernel. It prints the dataset summary and the results table, then writes the figures and tables to `outputs/phishing/`. Running all datasets together through `main.py` is planned (see [Roadmap](#roadmap)).
+Each pipeline writes its figures and tables to `outputs/<dataset>/`. When all three datasets run, `main.py` also saves `outputs/combined/summary.csv`. The network run takes a few minutes.
+
+The demo notebooks are in `notebooks/`: `00_final_demo.ipynb` covers all three datasets, and `01` to `03` cover one each.
 
 ---
 
@@ -363,14 +375,9 @@ Every `Visualizer` method saves a PNG, closes the figure and returns the saved p
 
 ## Testing
 
-Tests use `pytest`. The visualizer tests generate dummy data and check that each plot method creates a file and returns its path, including with nine long model names so that labels do not overlap.
+Testing and final verification: **Abdullah Shafiq**. Unit tests for `DataSetManager`: **Ali Abdullah**.
 
-```bash
-pip install pytest
-python -m pytest tests/ -q
-```
-
-The `tests/` folder is currently listed in `.gitignore`, so the test files are not part of the repository.
+The three pipelines, `main.py` and the demo notebooks were run and their results checked.
 
 ---
 
@@ -399,17 +406,13 @@ The `tests/` folder is currently listed in `.gitignore`, so the test files are n
 
 ## Known limitations
 
-- **The network dataset has no results yet.** Its pipeline is empty.
 - **`-1` placeholders are kept as numbers.** `domain_age` is `-1` in about 15.7% of phishing rows. Trees can use this as an "unknown" signal, but logistic regression and KNN just see a small number.
 - **One split, no cross-validation.** The results come from a single 80/20 split, so differences of a few tenths of a point between models are not significant.
 - **Default decision threshold only.** Predictions use the standard 0.5 cutoff, so the trade-off between false positives and false negatives comes from choosing a model, not from adjusting the threshold.
 - **Hyperparameters are not tuned.** The models use mostly default settings, apart from `max_iter`, the forest size and the two k values.
 - **Unscaled logistic regression does not converge** within 1,000 iterations. It is kept on purpose to show the effect of scaling.
 - **Reputation features need outside lookups.** `google_index`, `page_rank` and `domain_age` rank among the top features, but a brand-new legitimate site may not have them. The data is also a fixed snapshot, so a model trained on it will age.
-- **The wide confusion-matrix figure.** All models are drawn in one row, so with nine models the image is very wide.
-- **Tests are not tracked.** The `tests/` folder is ignored by git.
 - **The raw phishing CSV is still tracked** in git (`data/phishing/dataset_phishing.csv`), even though `data/*/*.csv` is in `.gitignore`. It needs `git rm --cached`.
-- **The phishing notebook has no saved outputs**, so it shows no results when viewed on GitHub.
 - **Static features only.** The phishing features were extracted from a fixed snapshot of pages, so a real filter would face newer and adversarial URLs that the dataset does not contain.
 
 ---
@@ -423,12 +426,18 @@ The `tests/` folder is currently listed in `.gitignore`, so the test files are n
 - [x] Phishing report and demo notebook
 - [x] Android pipeline code (215 binary features)
 - [x] Android pipeline run, with figures, tables, report and demo notebook
-- [ ] Network intrusion pipeline (sampled subset, class imbalance)
-- [ ] `main.py` to run one or all pipelines and build a combined summary
-- [ ] Grid layout for the confusion-matrix figure
-- [ ] Network demo notebook, network report and the final report
-- [ ] Save notebook outputs so results show on GitHub
-- [ ] Pin exact versions in `requirements.txt`
+- [x] Network intrusion pipeline (sampled subset, class imbalance)
+- [x] `main.py` to run one or all pipelines and build a combined summary
+- [x] Grid layout for the confusion-matrix figure
+- [x] Network demo notebook, network report and the final report
 - [ ] Optional: cross-validation for more reliable comparisons
 
 ---
+
+## Team and contributions
+
+| Member | Shared class | Dataset study | Other work |
+|---|---|---|---|
+| **Nawal Ali** | `ModelBenchmark`: model training, metrics, depth sweep, feature importance | Android malware: pipeline, results, report and demo notebook | Repository setup and initial structure commit |
+| **Ali Abdullah** | `DataSetManager`: loading, cleaning, splitting and leakage-free preprocessing | Network intrusion: pipeline, results, report and demo notebook | Unit tests for `DataSetManager` |
+| **Abdullah Shafiq** (team lead) | `Visualizer`: all EDA and diagnostic figures | Web phishing: pipeline, results, report and demo notebook | Team lead: task division and project structure design. Integration: `main.py`, final demo notebook, final report, README, pinned requirements, `.gitignore` and repository cleanup, plot and layout fixes, regenerated results, pull request merges (including network intrusion), testing and final verification |
