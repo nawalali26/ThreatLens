@@ -168,11 +168,15 @@ class Visualizer:
         if not cms:
             raise ValueError("No confusion matrices provided.")
 
+        cols = min(4, len(cms))
+        rows = int(np.ceil(len(cms) / cols))
         fig, axes = plt.subplots(
-            1, len(cms),
-            figsize=(5 * len(cms), 5),
+            rows, cols,
+            figsize=(5 * cols, 4.5 * rows),
             squeeze=False
         )
+        for extra in axes.flat[len(cms):]:
+            extra.set_visible(False)
 
         for i, (name, cm) in enumerate(cms.items()):
             sns.heatmap(
@@ -182,12 +186,12 @@ class Visualizer:
                 cmap="Blues",
                 xticklabels=labels,
                 yticklabels=labels,
-                ax=axes[0, i]
+                ax=axes.flat[i]
             )
 
-            axes[0, i].set_title(name)
-            axes[0, i].set_xlabel("Predicted")
-            axes[0, i].set_ylabel("Actual")
+            axes.flat[i].set_title(name)
+            axes.flat[i].set_xlabel("Predicted")
+            axes.flat[i].set_ylabel("Actual")
 
         fig.suptitle(f"Confusion Matrices - {self.dataset_name}")
 
@@ -250,22 +254,16 @@ class Visualizer:
         """Plot decision tree accuracy at different depths."""
         fig, ax = plt.subplots(figsize=(8, 5))
 
-        ax.plot(
-            depth_df["max_depth"].fillna(0),
-            depth_df["train_accuracy"],
-            marker="o",
-            label="Training"
-        )
-
-        ax.plot(
-            depth_df["max_depth"].fillna(0),
-            depth_df["test_accuracy"],
-            marker="o",
-            label="Testing"
-        )
+        # evenly spaced positions keep "None" (unlimited) at the far right
+        x = range(len(depth_df))
+        labels = ["None" if pd.isna(d) else str(int(d))
+                  for d in depth_df["max_depth"]]
+        ax.plot(x, depth_df["train_accuracy"], marker="o", label="Training")
+        ax.plot(x, depth_df["test_accuracy"], marker="o", label="Testing")
+        ax.set_xticks(list(x), labels)
 
         ax.set_title(f"Decision Tree Depth - {self.dataset_name}")
-        ax.set_xlabel("Maximum Depth (0 = None)")
+        ax.set_xlabel("Maximum Depth")
         ax.set_ylabel("Accuracy")
         ax.legend()
 
