@@ -1,4 +1,6 @@
 import os
+
+import numpy as np
 import pandas as pd
 
 from src.dataset_manager import DataSetManager
@@ -7,7 +9,7 @@ from src.model_benchmark import ModelBenchmark
 
 
 CONFIG = {
-    "dataset_name": "Network Intrusion Detection",
+    "dataset_name": "network",
     "csv_path": "data/network/03-02-2018.csv",
     "target_col": "Label",
     "positive_label": None,
@@ -50,6 +52,8 @@ class NetworkPipeline:
         )
 
         self.benchmark = None
+        self.inspection = None
+        self.depth_df = None
         self.results = None
         self.notes = {}
 
@@ -63,13 +67,16 @@ class NetworkPipeline:
         self.notes["rows_before_cleaning"] = len(df)
 
         info = self.dm.inspect()
+        self.inspection = info
 
         self.notes["duplicates_before_cleaning"] = info["n_duplicates"]
         self.notes["infinite_values"] = info["n_inf"]
         self.notes["missing_values"] = info["missing"]
         self.notes["constant_columns"] = info["constant_cols"]
 
-        self.visualizer.plot_missing_values(df)
+        # Count infinities as missing, the same way clean() treats them
+        self.visualizer.plot_missing_values(
+            df.replace([np.inf, -np.inf], np.nan))
 
         print("\n========== CLEANING DATA ==========")
 
@@ -107,46 +114,31 @@ class NetworkPipeline:
             top_n=20
         )
 
-        # 3. Feature distributions
-        preferred_features = [
+        # 3. Feature distributions and outliers (dataset uses short names)
+        features = [
             "Flow Duration",
-            "Flow Bytes/s",
-            "Flow Packets/s",
-            "Packet Length Mean",
-            "Fwd Packet Length Mean",
-            "Bwd Packet Length Mean"
+            "Flow Byts/s",
+            "Flow Pkts/s",
+            "Pkt Len Mean",
+            "Fwd Pkt Len Mean",
+            "Bwd Pkt Len Mean",
         ]
+        features = [col for col in features if col in df.columns]
 
-        available_features = [
-            col for col in preferred_features
-            if col in df.columns
-        ]
+        if features:
+            # Log scale for skewed values; a copy, so model data is unchanged
+            plot_df = np.log1p(df[features].clip(lower=0))
+            plot_df.columns = [f"log1p({col})" for col in features]
+            log_features = list(plot_df.columns)
+            plot_df[self.cfg["target_col"]] = df[self.cfg["target_col"]]
 
-        if len(available_features) < 4:
-            for col in numeric_df.columns:
-                if col not in available_features:
-                    available_features.append(col)
-
-                if len(available_features) == 6:
-                    break
-
-        available_features = available_features[:6]
-
-        if available_features:
             self.visualizer.plot_feature_distributions(
-                df,
-                self.cfg["target_col"],
-                available_features
-            )
-
-            self.visualizer.plot_outliers(
-                df,
-                available_features
-            )
+                plot_df, self.cfg["target_col"], log_features)
+            self.visualizer.plot_outliers(plot_df, log_features)
 
         print("EDA plots generated successfully.")
 
-        self.notes["eda_features"] = available_features
+        self.notes["eda_features"] = features
 
     def prepare_data(self):
         """Split the data and prepare scaled/unscaled features."""
@@ -235,18 +227,19 @@ class NetworkPipeline:
         )
 
         # 4. Decision tree depth sweep
-        depth_results = self.benchmark.depth_sweep()
+        self.depth_df = self.benchmark.depth_sweep()
 
-        self.visualizer.plot_depth_curve(depth_results)
+        self.visualizer.plot_depth_curve(self.depth_df)
 
-        # 5. Random Forest feature importance
+        # 5. Feature importance of the best model (matches the report)
         importances = self.benchmark.get_feature_importances(
-            "RandomForest"
+            "GradientBoosting"
         )
 
         self.visualizer.plot_feature_importance(
             importances,
-            top_n=15
+            top_n=15,
+            title="Gradient Boosting feature importance"
         )
 
         # 6. False positives and false negatives
@@ -319,11 +312,12 @@ class NetworkPipeline:
         print("\n========== PIPELINE COMPLETED ==========")
 
         return {
-            "dataset_manager": self.dm,
-            "benchmark": self.benchmark,
-            "results": self.results,
+            "dataset": self.cfg["dataset_name"],
+            "inspection": self.inspection,
+            "results_df": self.results,
+            "depth_df": self.depth_df,
+            "figures_dir": self.figures_dir,
             "notes": self.notes,
-            "output_dir": self.output_dir
         }
 
 
